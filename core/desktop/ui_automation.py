@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import logging
 import platform
+import threading
+import time
 from dataclasses import dataclass
 from typing import Any, List, Optional, Tuple
 
@@ -16,6 +18,7 @@ from .access_manager import DesktopAccessState, PermissionScope, get_access_mana
 from .control_targeting import (
     actionable_role,
     clean_control_name,
+    ordered_control_targets,
     resolve_unique_control,
 )
 
@@ -80,6 +83,11 @@ class UIAutomationEngine:
 
     def __init__(self):
         self._access_mgr = get_access_manager()
+        self._numbered_lock = threading.Lock()
+        self._numbered_targets: dict[int, UIElement] = {}
+        self._numbered_expires_at = 0.0
+        self._numbered_window_handle: Optional[int] = None
+        self._numbered_process_id: Optional[int] = None
 
     def get_active_window_elements(self, max_depth: int = 4, max_elements: int = 50) -> List[UIElement]:
         """Extract visible controls belonging to the current foreground window."""
@@ -180,6 +188,115 @@ class UIAutomationEngine:
         """Resolve exactly one visible/enabled actionable control by exact label."""
         elems = elements if elements is not None else self.get_active_window_elements()
         return resolve_unique_control(elems, target_name)
+
+    def show_numbered_targets(
+        self,
+        ttl_seconds: float = 20.0,
+        limit: int = 48,
+    ) -> List[dict]:
+        """
+        Snapshot actionable controls in the foreground window and assign
+        short-lived local numbers. Returned records contain display data only.
+        """
+        self.clear_numbered_targets()
+        if not _UIA_AVAILABLE or platform.system() != "Windows":
+            return []
+
+        elements = self.get_active_window_elements(max_depth=6, max_elements=160)
+        ordered = ordered_control_targets(elements, limit=limit)
+        if not ordered:
+            return []
+
+        first = ordered[0][1]
+        hwnd = first.window_handle
+        process_id = first.process_id
+        if not hwnd or not process_id:
+            return []
+
+        mapping: dict[int, UIElement] = {}
+        display: List[dict] = []
+        for number, element in ordered:
+            if element.window_handle != hwnd or element.process_id != process_id:
+                continue
+            label = clean_control_name(element.name)
+            if not label:
+                continue
+            mapping[number] = element
+            display.append({
+                "number": number,
+                "label": label,
+                "role": actionable_role(element.control_type),
+                "rect": list(element.rect),
+            })
+
+        if not mapping:
+            return []
+
+        ttl = max(1.0, min(float(ttl_seconds), 30.0))
+        with self._numbered_lock:
+            self._numbered_targets = mapping
+            self._numbered_expires_at = time.monotonic() + ttl
+            self._numbered_window_handle = hwnd
+            self._numbered_process_id = process_id
+        return display
+
+    def clear_numbered_targets(self) -> None:
+        """Invalidate the active numbered-target session."""
+        with self._numbered_lock:
+            self._numbered_targets.clear()
+            self._numbered_expires_at = 0.0
+            self._numbered_window_handle = None
+            self._numbered_process_id = None
+
+    def take_numbered_target(self, number: Any) -> Tuple[Optional[UIElement], str]:
+        """
+        Consume one numbered target from the current short-lived session.
+
+        The session is one-shot and tied to the foreground HWND/PID from the
+        original snapshot. Native activation performs another full recheck.
+        """
+        try:
+            selected_number = int(number)
+        except (TypeError, ValueError):
+            return None, "invalid"
+
+        with self._numbered_lock:
+            if time.monotonic() >= self._numbered_expires_at:
+                self._numbered_targets.clear()
+                self._numbered_window_handle = None
+                self._numbered_process_id = None
+                self._numbered_expires_at = 0.0
+                return None, "expired"
+
+            element = self._numbered_targets.get(selected_number)
+            expected_hwnd = self._numbered_window_handle
+            expected_pid = self._numbered_process_id
+            # Consume the entire set, even on a bad number, to prevent a stale
+            # or repeated spoken number from acting on a later screen.
+            self._numbered_targets.clear()
+            self._numbered_window_handle = None
+            self._numbered_process_id = None
+            self._numbered_expires_at = 0.0
+
+        if element is None:
+            return None, "not_found"
+        if not _UIA_AVAILABLE or platform.system() != "Windows":
+            return None, "unsupported"
+
+        try:
+            import win32gui
+            import win32process
+
+            current_hwnd = win32gui.GetForegroundWindow()
+            if current_hwnd != expected_hwnd:
+                return None, "stale"
+            _, current_pid = win32process.GetWindowThreadProcessId(current_hwnd)
+            if current_pid != expected_pid:
+                return None, "stale"
+        except Exception:
+            return None, "stale"
+
+        return element, "matched"
 
     @staticmethod
     def _same_rect(left: Tuple[int, int, int, int], right: Tuple[int, int, int, int]) -> bool:
