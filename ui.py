@@ -4512,6 +4512,8 @@ class MainWindow(QMainWindow):
     _c2u_sig           = pyqtSignal()                      # trigger Circle-to-Explain across threads
     _numbered_show_sig = pyqtSignal(object, int)           # safe target badges + lifetime from worker threads
     _numbered_hide_sig = pyqtSignal()                      # hide numbered-target overlay
+    _desktop_review_show_sig = pyqtSignal(str, str)         # reversible desktop-action review
+    _desktop_review_hide_sig = pyqtSignal()
 
     def __init__(self, face_path: str):
         super().__init__()
@@ -4792,6 +4794,8 @@ class MainWindow(QMainWindow):
         self._camera_sig.connect(self._show_camera_frame)
         self._confirm_sig.connect(self._show_confirm_banner)
         self._confirm_hide_sig.connect(self._hide_confirm_banner)
+        self._desktop_review_show_sig.connect(self._show_desktop_review)
+        self._desktop_review_hide_sig.connect(self._hide_desktop_review)
         self._cam_stream_sig.connect(self._on_cam_stream)
         self._cam_frame_sig.connect(self._on_cam_frame)
         self._wake_btns_sig.connect(self._refresh_wake_btns)
@@ -7219,6 +7223,34 @@ class MainWindow(QMainWindow):
 
     # ── Irreversible-action confirmation ─────────────────────────────────────
 
+    def _show_desktop_review(self, title: str, detail: str):
+        """Show an OpenSky-style review prompt for a reversible desktop action."""
+        self._hide_desktop_review()
+        self.showNormal()
+        self.raise_()
+        self.activateWindow()
+        overlay = ConfirmBanner(title, detail, parent=self.centralWidget())
+        overlay.answered.connect(self._on_desktop_review_answered)
+        self._centre_overlay(overlay)
+        self._desktop_review_overlay = overlay
+
+    def _hide_desktop_review(self):
+        overlay = getattr(self, "_desktop_review_overlay", None)
+        if overlay is not None:
+            overlay.hide()
+            overlay.deleteLater()
+            self._desktop_review_overlay = None
+
+    def _on_desktop_review_answered(self, accepted: bool):
+        self._hide_desktop_review()
+        try:
+            from core.desktop.action_review import resolve
+            resolve(bool(accepted))
+        except Exception as exc:
+            __import__("logging").getLogger("JARVIS.DesktopReview").exception(
+                "Could not resolve desktop action review: %s", exc
+            )
+
     def _show_confirm_banner(self, title: str, detail: str):
         self._hide_confirm_banner()
         # A confirmation must be visible even when the user issued the desktop
@@ -7599,6 +7631,14 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event):
         self._hide_numbered_controls()
+        self._hide_desktop_review()
+        try:
+            from core.desktop.action_review import cancel_pending
+            cancel_pending()
+        except Exception:
+            __import__("logging").getLogger("JARVIS.DesktopReview").debug(
+                "Could not discard pending desktop review during shutdown", exc_info=True
+            )
         try:
             from core.desktop.ui_automation import get_ui_automation
             get_ui_automation().stop_foreground_tracker()
@@ -7754,8 +7794,16 @@ class JarvisUI:
         self._win._confirm_sig.emit(str(title)[:120], str(detail)[:300])
 
     def hide_confirm(self) -> None:
-        """Thread-safe: take the gate down."""
+        """Thread-safe: take the irreversible-action gate down."""
         self._win._confirm_hide_sig.emit()
+
+    def show_desktop_review(self, title: str, detail: str) -> None:
+        """Thread-safe: display a reversible desktop-action review prompt."""
+        self._win._desktop_review_show_sig.emit(str(title)[:120], str(detail)[:400])
+
+    def hide_desktop_review(self) -> None:
+        """Thread-safe: dismiss the desktop-action review prompt."""
+        self._win._desktop_review_hide_sig.emit()
 
     @property
     def get_plugins(self):
