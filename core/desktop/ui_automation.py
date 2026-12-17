@@ -154,6 +154,19 @@ class UIAutomationEngine:
             thread.join(timeout=0.5)
         self._foreground_thread = None
 
+    def _is_recent_external_target(self, hwnd: int, process_id: int) -> bool:
+        """Return whether the user has stayed with this external app context."""
+        with self._foreground_lock:
+            remembered = self._last_external_window
+        if not remembered:
+            return False
+        last_hwnd, last_pid, captured_at = remembered
+        return (
+            last_hwnd == hwnd
+            and last_pid == process_id
+            and time.monotonic() - captured_at <= 300
+        )
+
     def _resolve_target_window_identity(self) -> Tuple[Optional[int], Optional[int]]:
         """Use the real foreground app, or the last valid external app if JARVIS is foreground."""
         try:
@@ -450,6 +463,8 @@ class UIAutomationEngine:
                 # application means the user changed context and the number is stale.
                 if current_pid != os.getpid():
                     return None, "stale"
+                if not self._is_recent_external_target(expected_hwnd, expected_pid):
+                    return None, "stale"
                 if not win32gui.IsWindow(expected_hwnd):
                     return None, "stale"
                 _, target_pid = win32process.GetWindowThreadProcessId(expected_hwnd)
@@ -503,6 +518,8 @@ class UIAutomationEngine:
             # different external application.
             if hwnd != element.window_handle:
                 if foreground_pid != os.getpid():
+                    return "stale"
+                if not self._is_recent_external_target(element.window_handle, element.process_id):
                     return "stale"
                 if not win32gui.IsWindow(element.window_handle):
                     return "stale"
