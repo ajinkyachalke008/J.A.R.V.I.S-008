@@ -186,7 +186,7 @@ class UIAutomationEngine:
             if not remembered:
                 return None, None
             remembered_hwnd, remembered_pid, captured_at = remembered
-            if time.monotonic() - captured_at > 900:
+            if time.monotonic() - captured_at > 300:
                 return None, None
             if not win32gui.IsWindow(remembered_hwnd):
                 return None, None
