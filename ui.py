@@ -7221,6 +7221,11 @@ class MainWindow(QMainWindow):
 
     def _show_confirm_banner(self, title: str, detail: str):
         self._hide_confirm_banner()
+        # A confirmation must be visible even when the user issued the desktop
+        # command by voice while another application was foreground.
+        self.showNormal()
+        self.raise_()
+        self.activateWindow()
         ov = ConfirmBanner(title, detail, parent=self.centralWidget())
         ov.answered.connect(self._on_confirm_answered)
         self._centre_overlay(ov)
