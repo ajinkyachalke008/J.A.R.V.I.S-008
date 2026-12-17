@@ -143,14 +143,18 @@ def desktop_agent(
                 reasons.get(resolution, "The numbered target is no longer available. Show numbers again."),
             )
 
-        from core import confirm as confirm_gate
-        if confirm_gate.pending_title():
+        if not (
+            player
+            and hasattr(player, "show_desktop_review")
+            and hasattr(player, "hide_desktop_review")
+        ):
             return outcome.failed(
                 "click_number",
-                "Another desktop action is already awaiting confirmation. Resolve it first.",
+                "The desktop action-review interface is unavailable. No click was performed.",
             )
 
-        return confirm_gate.request(
+        from core.desktop import action_review
+        return action_review.request(
             key=f"click-number-{int(number)}",
             title=f"Click {element.name}",
             detail=(
@@ -158,6 +162,9 @@ def desktop_agent(
                 "Confirm only if this is the exact control you intended to activate."
             ),
             run=lambda: planner._activate_named_ui_element("click_number", element),
+            show=player.show_desktop_review,
+            hide=player.hide_desktop_review,
+            log=player.write_log if hasattr(player, "write_log") else None,
         )
 
     # 3. Composite or atomic execution
