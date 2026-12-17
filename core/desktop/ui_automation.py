@@ -223,7 +223,7 @@ class UIAutomationEngine:
             for wrapper in window.descendants():
                 try:
                     info = wrapper.element_info
-                    if (info.name or "").strip() != element.name:
+                    if clean_control_name(info.name or "") != safe_name:
                         continue
                     if (info.control_type or "") != element.control_type:
                         continue
