@@ -113,20 +113,55 @@ def desktop_agent(
 
     planner = get_task_planner()
 
+    # Numbered selections always require a human confirmation. The number is
+    # resolved and consumed now; activation revalidates the exact UIA target
+    # after confirmation, so a focus/window change makes it fail safely.
+    if action == "click_number":
+        uia = get_ui_automation()
+        number = parameters.get("number", parameters.get("target"))
+        element, resolution = uia.take_numbered_target(number)
+        uia.clear_numbered_targets()
+        if player and hasattr(player, "hide_numbered_controls"):
+            player.hide_numbered_controls()
+
+        if element is None:
+            reasons = {
+                "invalid": "The control number is invalid.",
+                "expired": "The numbered-control session expired. Show numbers again.",
+                "stale": "The active window changed. Show numbers again before selecting a control.",
+                "unsupported": "Numbered native controls are not available on this platform.",
+                "not_found": "That number is not in the current numbered-control list.",
+            }
+            return outcome.failed(
+                "click_number",
+                reasons.get(resolution, "The numbered target is no longer available. Show numbers again."),
+            )
+
+        from core import confirm as confirm_gate
+        if confirm_gate.pending_title():
+            return outcome.failed(
+                "click_number",
+                "Another desktop action is already awaiting confirmation. Resolve it first.",
+            )
+
+        return confirm_gate.request(
+            key=f"click-number-{int(number)}",
+            title=f"Click {element.name}",
+            detail=(
+                f"Numbered control {int(number)}: {element.name} ({element.control_type}). "
+                "Confirm only if this is the exact control you intended to activate."
+            ),
+            run=lambda: planner._activate_named_ui_element("click_number", element),
+        )
+
     # 3. Composite or atomic execution
     atomic_actions = (
-        "click_element", "click_number", "click_coord", "click", "double_click", "right_click",
+        "click_element", "click_coord", "click", "double_click", "right_click",
         "type", "type_text", "hotkey", "wait", "focus_window",
         "scroll", "scroll_again", "find_and_click",
     )
     if action in atomic_actions:
-        try:
-            return planner.execute_atomic_action(action, parameters)
-        finally:
-            if action == "click_number":
-                get_ui_automation().clear_numbered_targets()
-                if player and hasattr(player, "hide_numbered_controls"):
-                    player.hide_numbered_controls()
+        return planner.execute_atomic_action(action, parameters)
 
     if task:
         # If a list of steps is provided
