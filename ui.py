@@ -4510,6 +4510,8 @@ class MainWindow(QMainWindow):
     _review_sig     = pyqtSignal(str, str, object, object)  # document review payload
     _desktop_state_sig = pyqtSignal(str)                   # desktop access state changed
     _c2u_sig           = pyqtSignal()                      # trigger Circle-to-Explain across threads
+    _numbered_show_sig = pyqtSignal(object)                # safe target badges from worker threads
+    _numbered_hide_sig = pyqtSignal()                      # hide numbered-target overlay
 
     def __init__(self, face_path: str):
         super().__init__()
@@ -4784,6 +4786,8 @@ class MainWindow(QMainWindow):
         self._log_sig.connect(self._log.append_log)
         self._state_sig.connect(self._apply_state)
         self._content_sig.connect(self._show_content)
+        self._numbered_show_sig.connect(self._show_numbered_controls)
+        self._numbered_hide_sig.connect(self._hide_numbered_controls)
         self._reconfig_sig.connect(self._show_setup)
         self._camera_sig.connect(self._show_camera_frame)
         self._confirm_sig.connect(self._show_confirm_banner)
@@ -6181,6 +6185,32 @@ class MainWindow(QMainWindow):
 
         return w
 
+    def _show_numbered_controls(self, targets):
+        """Create/update the passive number overlay on the Qt main thread."""
+        try:
+            from core.desktop.numbered_overlay import NumberedControlOverlay
+            if not hasattr(self, "_numbered_overlay") or self._numbered_overlay is None:
+                self._numbered_overlay = NumberedControlOverlay()
+            self._numbered_overlay.show_targets(list(targets or []))
+        except Exception as exc:
+            logger = __import__("logging").getLogger("JARVIS.NumberedOverlay")
+            logger.exception("Could not display numbered controls")
+            self._show_content(
+                "NUMBERED CONTROLS UNAVAILABLE",
+                f"The numbered-control overlay could not be displayed: {exc}",
+            )
+
+    def _hide_numbered_controls(self):
+        """Hide and discard the short-lived passive target overlay."""
+        overlay = getattr(self, "_numbered_overlay", None)
+        if overlay is not None:
+            try:
+                overlay.hide_targets()
+            except Exception:
+                __import__("logging").getLogger("JARVIS.NumberedOverlay").exception(
+                    "Could not hide numbered controls"
+                )
+
     def _show_content(self, title: str, text: str):
         """Slot — runs on Qt main thread. Updates and shows the content panel."""
         import time as _time
@@ -7563,6 +7593,7 @@ class MainWindow(QMainWindow):
         threading.Thread(target=_terminate_process, daemon=True).start()
 
     def closeEvent(self, event):
+        self._hide_numbered_controls()
         event.accept()
         self._force_quit()
 
@@ -7808,6 +7839,14 @@ class JarvisUI:
     def show_content(self, title: str, text: str):
         """Thread-safe: display content in the panel below the HUD."""
         self._win._content_sig.emit(title[:48], text[:4000])
+
+    def show_numbered_controls(self, targets) -> None:
+        """Thread-safe: display safe numbered control labels over the desktop."""
+        self._win._numbered_show_sig.emit(list(targets or []))
+
+    def hide_numbered_controls(self) -> None:
+        """Thread-safe: hide the numbered control overlay."""
+        self._win._numbered_hide_sig.emit()
 
     def show_quiz(self, topic: str, questions, grade=None) -> None:
         """Thread-safe: put an interactive quiz on the board.
