@@ -11,8 +11,6 @@ import re
 import unicodedata
 from typing import Any, List, Optional, Sequence, Tuple
 
-# Keep this list intentionally narrow: these controls have predictable
-# activation semantics and are suitable for name-based targeting.
 _ACTIONABLE_ROLES = {
     "Button": "button",
     "Hyperlink": "link",
@@ -23,10 +21,10 @@ _ACTIONABLE_ROLES = {
 }
 
 _SENSITIVE_NAME = re.compile(
-    r"(?:@|://|www\\.|"
-    r"\\b(?:password|passcode|secret|token|api[ _-]?key|verification code|otp)\\b|"
-    r"\\b(?:sk-|gh[pousr]_|xox[baprs]-|bearer\\b)|"
-    r"[\\w-]{26,}|(?:\\d[ -]?){6,})",
+    r"(?:@|://|www\.|"
+    r"\b(?:password|passcode|secret|token|api[ _-]?key|verification code|otp)\b|"
+    r"\b(?:sk-|gh[pousr]_|xox[baprs]-|bearer\b)|"
+    r"[\w-]{26,}|(?:\d[ -]?){6,})",
     re.IGNORECASE,
 )
 
@@ -103,10 +101,7 @@ def ordered_control_targets(
     elements: Sequence[Any],
     limit: int = 48,
 ) -> List[Tuple[int, Any]]:
-    """
-    Return visible actionable controls in reading order for a future
-    numbered-control overlay. The original UIA element stays local.
-    """
+    """Return visible actionable controls in reading order for numbered UI."""
     safe_limit = max(1, min(int(limit), 48))
     candidates = []
     for element in elements:
@@ -131,7 +126,7 @@ def ordered_control_targets(
 
 
 def _number_value(value: str) -> Optional[int]:
-    if re.fullmatch(r"\\d{1,2}", value):
+    if re.fullmatch(r"\d{1,2}", value):
         return int(value)
     words = value.replace("-", " ").split()
     if len(words) == 1:
@@ -159,7 +154,7 @@ def parse_number_command(command: str, active: bool = False) -> Any:
     if text in ("hide numbers", "hide the numbers"):
         return "hide"
 
-    match = re.fullmatch(r"click(?: number)?\\s+(.+)", text)
+    match = re.fullmatch(r"click(?: number)?\s+(.+)", text)
     if not match:
         return "invalid" if active and text == "click" else None
 
