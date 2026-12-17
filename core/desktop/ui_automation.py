@@ -377,13 +377,17 @@ class UIAutomationEngine:
             if not wrapper.is_enabled() or not wrapper.is_visible():
                 return "stale"
 
-            # These operations use UI Automation patterns, not simulated mouse input.
-            if element.control_type in ("Button", "CheckBox"):
-                wrapper.click()
+            # Use each control's native UI Automation pattern, never a
+            # coordinate-based mouse click. CheckBox exposes TogglePattern;
+            # selection controls expose SelectionItem; buttons invoke.
+            if element.control_type == "CheckBox":
+                wrapper.toggle()
             elif element.control_type in ("RadioButton", "TabItem"):
                 wrapper.select()
-            else:
+            elif element.control_type in ("Button", "Hyperlink", "MenuItem"):
                 wrapper.invoke()
+            else:
+                return "unsupported"
 
             return "activated"
         except Exception as e:
