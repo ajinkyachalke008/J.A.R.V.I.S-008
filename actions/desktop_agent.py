@@ -84,6 +84,12 @@ def desktop_agent(
                 reason = f"No unique visible actionable control named '{target}' was found."
             return outcome.failed("point_to", reason)
 
+        if not uia.focus_element_window(element):
+            return outcome.failed(
+                "point_to",
+                "The original target app is no longer the active JARVIS target. Switch back to it and retry.",
+            )
+
         if player and hasattr(player, "show_numbered_controls"):
             player.show_numbered_controls(
                 [{
