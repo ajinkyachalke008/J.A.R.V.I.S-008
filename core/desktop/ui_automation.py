@@ -189,6 +189,14 @@ class UIAutomationEngine:
         elems = elements if elements is not None else self.get_active_window_elements()
         return resolve_unique_control(elems, target_name)
 
+    def resolve_point_target(
+        self,
+        target_name: str,
+    ) -> Tuple[Optional[UIElement], str]:
+        """Resolve one exact actionable control for visual pointing only."""
+        elements = self.get_active_window_elements(max_depth=6, max_elements=160)
+        return resolve_unique_control(elements, target_name)
+
     def show_numbered_targets(
         self,
         ttl_seconds: float = 20.0,
