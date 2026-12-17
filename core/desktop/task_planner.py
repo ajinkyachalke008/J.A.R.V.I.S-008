@@ -54,16 +54,38 @@ class DesktopTaskPlanner:
             )
 
         if act == "click_element":
-            target = params.get("target") or params.get("name") or ""
-            elem = self._ui_automation.find_element_by_name(target)
-            if not elem:
-                return outcome.failed("click_element", f"Element '{target}' not found in active window.")
+            target = str(params.get("target") or params.get("name") or "").strip()
+            if not target:
+                return outcome.failed("click_element", "A control label is required.")
 
-            cx, cy = elem.center
+            elem, resolution = self._ui_automation.resolve_unique_actionable_element(target)
+            if elem is None:
+                if resolution == "ambiguous":
+                    reason = (
+                        f"More than one visible control is named '{target}'. "
+                        "Use a more specific label or inspect the active controls."
+                    )
+                elif resolution == "invalid_query":
+                    reason = "The requested control label is empty or contains unsupported sensitive data."
+                else:
+                    reason = f"No unique visible and enabled actionable control named '{target}' was found."
+                return outcome.failed("click_element", reason)
+
+            def _activate_native():
+                status = self._ui_automation.activate_element(elem)
+                if status != "activated":
+                    # Never send a second mouse click after a native activation
+                    # failure or stale-target result: the first action may have
+                    # reached the application even if its acknowledgement failed.
+                    raise RuntimeError(
+                        f"Native UI Automation activation did not complete safely ({status})."
+                    )
+                return True
+
             return self._verifier.verify_action(
                 "click_element",
                 target_desc=f"{elem.name} ({elem.control_type})",
-                action_callable=lambda: self._cursor.click(cx, cy),
+                action_callable=_activate_native,
                 region=(elem.rect[0], elem.rect[1], elem.width, elem.height),
             )
 
