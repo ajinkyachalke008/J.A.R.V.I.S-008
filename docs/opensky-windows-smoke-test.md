@@ -14,16 +14,24 @@ actions; do not test against banking, purchasing, production or admin systems.
 
 ## Numbered overlay
 
-1. Say or type: `show numbers`.
+1. Open a target app, then switch to the JARVIS window and submit a typed
+   `show numbers` command. The foreground tracker should resolve the last
+   external app rather than accidentally listing JARVIS's own controls.
 2. Confirm that numbered badges and target outlines appear over visible
-   accessible controls in the foreground app.
-3. Click and type through the overlay area with the physical mouse/keyboard;
+   accessible controls in the target app.
+3. Say or type: `show numbers`.
+4. Confirm that numbered badges and target outlines appear over visible
+   accessible controls in the foreground/last-used target app.
+5. Click and type through the overlay area with the physical mouse/keyboard;
    the overlay must not capture input or take focus.
-4. Wait for the 20-second expiry. The overlay must disappear.
-5. Run `show numbers` and then `hide numbers`; confirm that both the overlay
+6. Wait for the 20-second expiry. The overlay must disappear.
+7. Run `show numbers` and then `hide numbers`; confirm that both the overlay
    and its target session are cleared.
-6. Open another window after showing numbers. A subsequent numbered selection
-   must be rejected as stale, not applied to the new window.
+8. Open another external application after showing numbers. A subsequent
+   numbered selection must be rejected as stale, not applied to the new window.
+9. With JARVIS's confirmation banner focused, approve a numbered action; JARVIS
+   should restore the exact originally selected application only if it is still
+   valid. If another external app became foreground, the action must fail stale.
 
 ## Point-to without clicking
 
