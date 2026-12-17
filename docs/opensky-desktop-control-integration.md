@@ -168,13 +168,13 @@ Remaining validation:
 
 ## Validation status
 
-The first integration slice and the initial numbered-control flow are committed
-to this feature branch. GitHub Actions has passed the focused pure-Python
-targeting tests, compilation checks, and scoped Pylint checks on Python 3.11,
-3.12 and 3.13 for the earlier slice. The latest numbered-overlay changes are
-awaiting their own CI run. The native Windows UIA activation and passive overlay
-still require hands-on testing on a real Windows desktop, including multi-monitor
-and DPI-scaling cases. No Windows runtime test is claimed by this document.
+The first integration slice, numbered-control flow, foreground handoff,
+and dedicated desktop-review gate are committed to this feature branch.
+GitHub Actions run 50017123813 passed changed-module compilation, focused
+targeting/foreground-context/action-review tests, and the scoped Pylint check
+on Python 3.11, 3.12 and 3.13. The native Windows UIA activation and passive
+overlay still require hands-on testing on a real Windows desktop, including
+multi-monitor and DPI-scaling cases. No Windows runtime test is claimed here.
 
 ## Licensing
 
