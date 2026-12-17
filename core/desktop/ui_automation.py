@@ -8,6 +8,7 @@ existing Python + pywinauto runtime; no Electron process is introduced.
 from __future__ import annotations
 
 import logging
+import os
 import platform
 import threading
 import time
@@ -88,6 +89,103 @@ class UIAutomationEngine:
         self._numbered_expires_at = 0.0
         self._numbered_window_handle: Optional[int] = None
         self._numbered_process_id: Optional[int] = None
+        self._foreground_lock = threading.Lock()
+        self._foreground_stop = threading.Event()
+        self._foreground_thread: Optional[threading.Thread] = None
+        self._last_external_window: Optional[Tuple[int, int, float]] = None
+
+    def start_foreground_tracker(self, interval_seconds: float = 0.12) -> bool:
+        """
+        Remember the most recently foregrounded non-JARVIS window.
+
+        JARVIS's own text-entry window can become foreground while a typed
+        command is submitted. Tracking the previous external window lets the
+        command still refer to the app the user was working in, while activation
+        can safely restore that exact app only when JARVIS itself has focus.
+        """
+        if not _UIA_AVAILABLE or platform.system() != "Windows":
+            return False
+        if self._foreground_thread and self._foreground_thread.is_alive():
+            return True
+
+        self._foreground_stop.clear()
+        interval = max(0.05, min(float(interval_seconds), 1.0))
+
+        def _track():
+            try:
+                import win32gui
+                import win32process
+
+                own_pid = os.getpid()
+                while not self._foreground_stop.wait(interval):
+                    try:
+                        hwnd = win32gui.GetForegroundWindow()
+                        if not hwnd or not win32gui.IsWindowVisible(hwnd):
+                            continue
+                        _, process_id = win32process.GetWindowThreadProcessId(hwnd)
+                        if process_id == own_pid:
+                            continue
+                        # Avoid remembering shell/desktop surfaces with no
+                        # meaningful title as the user's target application.
+                        if not (win32gui.GetWindowText(hwnd) or "").strip():
+                            continue
+                        with self._foreground_lock:
+                            self._last_external_window = (
+                                hwnd, process_id, time.monotonic()
+                            )
+                    except Exception:
+                        logger.debug("Foreground tracking sample failed", exc_info=True)
+            except Exception:
+                logger.warning("Foreground tracker could not start", exc_info=True)
+
+        self._foreground_thread = threading.Thread(
+            target=_track,
+            name="JARVIS-ForegroundTracker",
+            daemon=True,
+        )
+        self._foreground_thread.start()
+        return True
+
+    def stop_foreground_tracker(self) -> None:
+        """Stop the lightweight foreground-window observer."""
+        self._foreground_stop.set()
+        thread = self._foreground_thread
+        if thread and thread.is_alive() and thread is not threading.current_thread():
+            thread.join(timeout=0.5)
+        self._foreground_thread = None
+
+    def _resolve_target_window_identity(self) -> Tuple[Optional[int], Optional[int]]:
+        """Use the real foreground app, or the last valid external app if JARVIS is foreground."""
+        try:
+            import win32gui
+            import win32process
+
+            hwnd = win32gui.GetForegroundWindow()
+            if not hwnd:
+                return None, None
+            _, process_id = win32process.GetWindowThreadProcessId(hwnd)
+            if process_id != os.getpid():
+                return hwnd, process_id
+
+            with self._foreground_lock:
+                remembered = self._last_external_window
+
+            if not remembered:
+                return None, None
+            remembered_hwnd, remembered_pid, captured_at = remembered
+            if time.monotonic() - captured_at > 900:
+                return None, None
+            if not win32gui.IsWindow(remembered_hwnd):
+                return None, None
+            if not win32gui.IsWindowVisible(remembered_hwnd) or win32gui.IsIconic(remembered_hwnd):
+                return None, None
+            _, current_pid = win32process.GetWindowThreadProcessId(remembered_hwnd)
+            if current_pid != remembered_pid or current_pid == os.getpid():
+                return None, None
+            return remembered_hwnd, remembered_pid
+        except Exception:
+            logger.debug("Could not resolve target foreground window", exc_info=True)
+            return None, None
 
     def get_active_window_elements(self, max_depth: int = 4, max_elements: int = 50) -> List[UIElement]:
         """Extract visible controls belonging to the current foreground window."""
@@ -107,10 +205,9 @@ class UIAutomationEngine:
             import win32process
             from pywinauto import Application
 
-            hwnd = win32gui.GetForegroundWindow()
-            if not hwnd:
+            hwnd, process_id = self._resolve_target_window_identity()
+            if not hwnd or not process_id:
                 return []
-            _, process_id = win32process.GetWindowThreadProcessId(hwnd)
 
             app = Application(backend="uia").connect(handle=hwnd)
             win = app.window(handle=hwnd)
@@ -335,6 +432,34 @@ class UIAutomationEngine:
             import win32gui
             import win32process
             from pywinauto import Application
+
+            hwnd = win32gui.GetForegroundWindow()
+            if not hwnd:
+                return "stale"
+            _, foreground_pid = win32process.GetWindowThreadProcessId(hwnd)
+
+            # If JARVIS's own window is foreground because the user submitted a
+            # typed command or approved the action, restore only the exact
+            # previously resolved target window. Never steal focus from a
+            # different external application.
+            if hwnd != element.window_handle:
+                if foreground_pid != os.getpid():
+                    return "stale"
+                if not win32gui.IsWindow(element.window_handle):
+                    return "stale"
+                _, target_pid = win32process.GetWindowThreadProcessId(element.window_handle)
+                if target_pid != element.process_id or target_pid == os.getpid():
+                    return "stale"
+                if win32gui.IsIconic(element.window_handle):
+                    return "stale"
+                win32gui.SetForegroundWindow(element.window_handle)
+                deadline = time.monotonic() + 0.45
+                while time.monotonic() < deadline:
+                    if win32gui.GetForegroundWindow() == element.window_handle:
+                        break
+                    time.sleep(0.025)
+                if win32gui.GetForegroundWindow() != element.window_handle:
+                    return "stale"
 
             hwnd = win32gui.GetForegroundWindow()
             if hwnd != element.window_handle:
