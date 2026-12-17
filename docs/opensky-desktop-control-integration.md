@@ -94,15 +94,19 @@ Initial implementation added in this branch:
   desktop worker threads never create or manipulate Qt widgets directly.
 - `UIAutomationEngine` keeps the number-to-target mapping local, binds it to
   the foreground HWND/PID, expires it after 20 seconds, and consumes it once.
-- `desktop_agent` now exposes `show_numbers`, `hide_numbers`, and
-  `click_number` actions so voice/text tool routing can use the numbers.
-- Numbered selection is checked against the current foreground process and then
-  passes through the same native UIA revalidation and action verifier as named clicks.
+- `desktop_agent` now exposes `show_numbers`, `hide_numbers`, `click_number`,
+  and `point_to` actions so voice/text tool routing can use numbered controls
+  or highlight one exact named control without clicking it.
+- A numbered selection is checked against the current foreground process,
+  consumed once, and gated by JARVIS's existing CONFIRM/CANCEL banner.
+- After approval, activation still passes through native UIA revalidation and
+  the existing action verifier. A window/focus change causes a safe failure.
 
 Remaining validation:
 - Run on a real Windows desktop at multiple display scales and with multiple monitors.
 - Verify that the overlay never captures input or changes focus.
-- Verify expiry, foreground-window switching, duplicate labels and emergency stop.
+- Verify expiry, foreground-window switching, duplicate labels, confirmation
+  cancellation/timeout, and emergency stop.
 - Add a visual fallback for applications that expose no useful UI Automation tree.
 
 ### Phase 3 — Unified action guard
