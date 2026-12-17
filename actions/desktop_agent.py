@@ -37,6 +37,37 @@ def desktop_agent(
             player.show_content("ACTIVE UI CONTROLS", summary)
         return outcome.done("inspect_controls", count=len(summary.splitlines()) - 1)
 
+    # Showing/hiding labels is an observation aid, not a desktop mutation.
+    if action == "show_numbers":
+        uia = get_ui_automation()
+        targets = uia.show_numbered_targets(ttl_seconds=20, limit=48)
+        if not targets:
+            if player and hasattr(player, "hide_numbered_controls"):
+                player.hide_numbered_controls()
+            return outcome.failed(
+                "show_numbers",
+                "No supported visible controls were found in the foreground window. "
+                "On this build, numbered native controls are currently supported on Windows.",
+            )
+
+        if player and hasattr(player, "show_numbered_controls"):
+            player.show_numbered_controls(targets)
+        if player and hasattr(player, "show_content"):
+            lines = [
+                f"{item['number']}. {item['label']} ({item['role']})"
+                for item in targets
+            ]
+            lines.append("")
+            lines.append("Say or type: click number 3. The list expires after 20 seconds.")
+            player.show_content("NUMBERED CONTROLS", "\n".join(lines))
+        return outcome.done("show_numbers", count=len(targets), expires_in_seconds=20)
+
+    if action == "hide_numbers":
+        get_ui_automation().clear_numbered_targets()
+        if player and hasattr(player, "hide_numbered_controls"):
+            player.hide_numbered_controls()
+        return outcome.done("hide_numbers")
+
     # Stop scroll is an immediate failsafe that does not require full control
     if action in ("stop_scroll", "stop"):
         planner = get_task_planner()
@@ -54,12 +85,18 @@ def desktop_agent(
 
     # 3. Composite or atomic execution
     atomic_actions = (
-        "click_element", "click_coord", "click", "double_click", "right_click",
+        "click_element", "click_number", "click_coord", "click", "double_click", "right_click",
         "type", "type_text", "hotkey", "wait", "focus_window",
         "scroll", "scroll_again", "find_and_click",
     )
     if action in atomic_actions:
-        return planner.execute_atomic_action(action, parameters)
+        try:
+            return planner.execute_atomic_action(action, parameters)
+        finally:
+            if action == "click_number":
+                get_ui_automation().clear_numbered_targets()
+                if player and hasattr(player, "hide_numbered_controls"):
+                    player.hide_numbered_controls()
 
     if task:
         # If a list of steps is provided
@@ -74,8 +111,9 @@ def desktop_agent(
 TOOL = {
     "name": "desktop_agent",
     "description": (
-        "Autonomous desktop agent that plans and executes multi-step desktop tasks such as "
-        "clicking buttons, filling forms, finding UI controls, typing text, scrolling, and navigating Windows applications."
+        "Desktop interaction agent. For requests like 'show numbers' call action=show_numbers; "
+        "for 'click number 3' call action=click_number with number=3; 'hide numbers' calls action=hide_numbers. "
+        "It can also open/focus applications, identify controls, click, type, scroll and run bounded multi-step tasks."
     ),
     "parameters": {
         "type": "OBJECT",
@@ -83,7 +121,7 @@ TOOL = {
             "action": {
                 "type": "STRING",
                 "description": (
-                    "status | inspect_controls | click_element | click_coord | "
+                    "status | inspect_controls | show_numbers | hide_numbers | click_number | click_element | click_coord | "
                     "double_click | right_click | type_text | hotkey | wait | focus_window | "
                     "scroll | scroll_again | stop_scroll | find_and_click"
                 ),
@@ -94,7 +132,13 @@ TOOL = {
             },
             "target": {
                 "type": "STRING",
-                "description": "Name or accessible label of the button, UI element, or video to click.",
+                "description": "Exact accessible label of a visible control, or target for visual search.",
+            },
+            "number": {
+                "type": "INTEGER",
+                "description": "Number shown by show_numbers. Valid only for the current 20-second numbered-control session.",
+                "minimum": 1,
+                "maximum": 48,
             },
             "text": {
                 "type": "STRING",
