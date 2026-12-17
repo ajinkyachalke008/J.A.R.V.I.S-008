@@ -87,14 +87,23 @@ Branch: `integration/opensky-desktop-controls`
 
 ### Phase 2 — Numbered controls and point-to-control
 
-- Reuse the existing PyQt6 overlay infrastructure; do not add an Electron window.
-- Show numbered badges beside visible actionable controls, capped at 48.
-- Make badges mouse-transparent so they do not intercept desktop input.
-- Keep number-to-target mappings local; never send HWND, PID or native IDs to a model.
-- Expire the mapping after a short interval and invalidate it after window/focus changes.
-- Require the existing approval flow for numbered selections.
-- Support `show numbers`, `click 3`, `hide numbers`, and `point to Save` from text
-  and voice only after command routing is connected.
+Initial implementation added in this branch:
+- New `core/desktop/numbered_overlay.py` renders short-lived numbered badges
+  and target outlines in a transparent, mouse-through PyQt6 overlay.
+- The overlay is displayed through existing thread-safe `JarvisUI` signals;
+  desktop worker threads never create or manipulate Qt widgets directly.
+- `UIAutomationEngine` keeps the number-to-target mapping local, binds it to
+  the foreground HWND/PID, expires it after 20 seconds, and consumes it once.
+- `desktop_agent` now exposes `show_numbers`, `hide_numbers`, and
+  `click_number` actions so voice/text tool routing can use the numbers.
+- Numbered selection is checked against the current foreground process and then
+  passes through the same native UIA revalidation and action verifier as named clicks.
+
+Remaining validation:
+- Run on a real Windows desktop at multiple display scales and with multiple monitors.
+- Verify that the overlay never captures input or changes focus.
+- Verify expiry, foreground-window switching, duplicate labels and emergency stop.
+- Add a visual fallback for applications that expose no useful UI Automation tree.
 
 ### Phase 3 — Unified action guard
 
@@ -150,12 +159,13 @@ Branch: `integration/opensky-desktop-controls`
 
 ## Validation status
 
-The first integration slice has been committed to this feature branch. The
-Windows-native activation path still requires testing on a real Windows desktop
-with buttons, checkboxes, radio buttons, tabs, hyperlinks and menu items.
-The focused Python tests and GitHub Actions results must be checked before this
-branch is considered merge-ready. No Windows runtime test is claimed by this
-document.
+The first integration slice and the initial numbered-control flow are committed
+to this feature branch. GitHub Actions has passed the focused pure-Python
+targeting tests, compilation checks, and scoped Pylint checks on Python 3.11,
+3.12 and 3.13 for the earlier slice. The latest numbered-overlay changes are
+awaiting their own CI run. The native Windows UIA activation and passive overlay
+still require hands-on testing on a real Windows desktop, including multi-monitor
+and DPI-scaling cases. No Windows runtime test is claimed by this document.
 
 ## Licensing
 
