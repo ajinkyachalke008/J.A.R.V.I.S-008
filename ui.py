@@ -4510,7 +4510,7 @@ class MainWindow(QMainWindow):
     _review_sig     = pyqtSignal(str, str, object, object)  # document review payload
     _desktop_state_sig = pyqtSignal(str)                   # desktop access state changed
     _c2u_sig           = pyqtSignal()                      # trigger Circle-to-Explain across threads
-    _numbered_show_sig = pyqtSignal(object)                # safe target badges from worker threads
+    _numbered_show_sig = pyqtSignal(object, int)           # safe target badges + lifetime from worker threads
     _numbered_hide_sig = pyqtSignal()                      # hide numbered-target overlay
 
     def __init__(self, face_path: str):
@@ -6185,13 +6185,13 @@ class MainWindow(QMainWindow):
 
         return w
 
-    def _show_numbered_controls(self, targets):
+    def _show_numbered_controls(self, targets, ttl_ms=20000):
         """Create/update the passive number overlay on the Qt main thread."""
         try:
             from core.desktop.numbered_overlay import NumberedControlOverlay
             if not hasattr(self, "_numbered_overlay") or self._numbered_overlay is None:
                 self._numbered_overlay = NumberedControlOverlay()
-            self._numbered_overlay.show_targets(list(targets or []))
+            self._numbered_overlay.show_targets(list(targets or []), ttl_ms=ttl_ms)
         except Exception as exc:
             logger = __import__("logging").getLogger("JARVIS.NumberedOverlay")
             logger.exception("Could not display numbered controls")
@@ -7840,9 +7840,9 @@ class JarvisUI:
         """Thread-safe: display content in the panel below the HUD."""
         self._win._content_sig.emit(title[:48], text[:4000])
 
-    def show_numbered_controls(self, targets) -> None:
+    def show_numbered_controls(self, targets, ttl_ms: int = 20000) -> None:
         """Thread-safe: display safe numbered control labels over the desktop."""
-        self._win._numbered_show_sig.emit(list(targets or []))
+        self._win._numbered_show_sig.emit(list(targets or []), int(ttl_ms))
 
     def hide_numbered_controls(self) -> None:
         """Thread-safe: hide the numbered control overlay."""
