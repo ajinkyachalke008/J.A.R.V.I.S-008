@@ -24,7 +24,7 @@ jobs:
           python -m pip install pylint pytest
       - name: Compile changed desktop-control modules
         run: |
-          python -m compileall -q core/desktop/control_targeting.py core/desktop/ui_automation.py core/desktop/numbered_overlay.py core/desktop/task_planner.py actions/desktop_agent.py ui.py tests/test_control_targeting.py tests/test_foreground_target_context.py
+          python -m compileall -q core/desktop/control_targeting.py core/desktop/action_review.py core/desktop/ui_automation.py core/desktop/numbered_overlay.py core/desktop/task_planner.py actions/desktop_agent.py ui.py tests/test_control_targeting.py tests/test_foreground_target_context.py tests/test_action_review.py
       - name: Run desktop-control targeting tests
         run: |
           python -m pytest --confcutdir=tests -q tests/test_control_targeting.py tests/test_foreground_target_context.py
