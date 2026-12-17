@@ -395,10 +395,23 @@ class UIAutomationEngine:
             import win32process
 
             current_hwnd = win32gui.GetForegroundWindow()
-            if current_hwnd != expected_hwnd:
+            if not current_hwnd:
                 return None, "stale"
             _, current_pid = win32process.GetWindowThreadProcessId(current_hwnd)
-            if current_pid != expected_pid:
+            if current_hwnd != expected_hwnd:
+                # Typed commands and the confirmation banner run inside JARVIS.
+                # Permit that one expected focus owner; a different external
+                # application means the user changed context and the number is stale.
+                if current_pid != os.getpid():
+                    return None, "stale"
+                if not win32gui.IsWindow(expected_hwnd):
+                    return None, "stale"
+                _, target_pid = win32process.GetWindowThreadProcessId(expected_hwnd)
+                if target_pid != expected_pid or target_pid == os.getpid():
+                    return None, "stale"
+                if win32gui.IsIconic(expected_hwnd):
+                    return None, "stale"
+            elif current_pid != expected_pid:
                 return None, "stale"
         except Exception:
             return None, "stale"
