@@ -37,6 +37,25 @@ class DesktopTaskPlanner:
         self._aborted = True
         logger.info("DesktopTaskPlanner: Task aborted.")
 
+    def _activate_named_ui_element(self, action_name: str, elem) -> str:
+        """Run a native UIA activation through JARVIS's existing verifier."""
+        def _activate_native():
+            status = self._ui_automation.activate_element(elem)
+            if status != "activated":
+                # Do not send a second mouse click after a stale/failed native
+                # activation: the original invocation may have reached the app.
+                raise RuntimeError(
+                    f"Native UI Automation activation did not complete safely ({status})."
+                )
+            return True
+
+        return self._verifier.verify_action(
+            action_name,
+            target_desc=f"{elem.name} ({elem.control_type})",
+            action_callable=_activate_native,
+            region=(elem.rect[0], elem.rect[1], elem.width, elem.height),
+        )
+
     def execute_atomic_action(self, action: str, params: dict[str, Any]) -> str:
         """Executes a single verified atomic desktop action."""
         act = action.lower().strip()
@@ -54,18 +73,42 @@ class DesktopTaskPlanner:
             )
 
         if act == "click_element":
-            target = params.get("target") or params.get("name") or ""
-            elem = self._ui_automation.find_element_by_name(target)
-            if not elem:
-                return outcome.failed("click_element", f"Element '{target}' not found in active window.")
+            target = str(params.get("target") or params.get("name") or "").strip()
+            if not target:
+                return outcome.failed("click_element", "A control label is required.")
 
-            cx, cy = elem.center
-            return self._verifier.verify_action(
-                "click_element",
-                target_desc=f"{elem.name} ({elem.control_type})",
-                action_callable=lambda: self._cursor.click(cx, cy),
-                region=(elem.rect[0], elem.rect[1], elem.width, elem.height),
-            )
+            elem, resolution = self._ui_automation.resolve_unique_actionable_element(target)
+            if elem is None:
+                if resolution == "ambiguous":
+                    reason = (
+                        f"More than one visible control is named '{target}'. "
+                        "Use a more specific label or inspect the active controls."
+                    )
+                elif resolution == "invalid_query":
+                    reason = "The requested control label is empty or contains unsupported sensitive data."
+                else:
+                    reason = f"No unique visible and enabled actionable control named '{target}' was found."
+                return outcome.failed("click_element", reason)
+
+            return self._activate_named_ui_element("click_element", elem)
+
+        elif act == "click_number":
+            number = params.get("number", params.get("target"))
+            elem, resolution = self._ui_automation.take_numbered_target(number)
+            if elem is None:
+                reasons = {
+                    "invalid": "The control number is invalid.",
+                    "expired": "The numbered-control session expired. Show numbers again.",
+                    "stale": "The active window changed. Show numbers again before selecting a control.",
+                    "unsupported": "Numbered native controls are not available on this platform.",
+                    "not_found": "That number is not in the current numbered-control list.",
+                }
+                return outcome.failed(
+                    "click_number",
+                    reasons.get(resolution, "The numbered target is no longer available. Show numbers again."),
+                )
+
+            return self._activate_named_ui_element("click_number", elem)
 
         elif act in ("click_coord", "click"):
             x = int(params.get("x", 0))
