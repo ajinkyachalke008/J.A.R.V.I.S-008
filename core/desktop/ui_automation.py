@@ -267,6 +267,8 @@ class UIAutomationEngine:
             selected_number = int(number)
         except (TypeError, ValueError):
             return None, "invalid"
+        if not 1 <= selected_number <= 48:
+            return None, "invalid"
 
         with self._numbered_lock:
             if time.monotonic() >= self._numbered_expires_at:
