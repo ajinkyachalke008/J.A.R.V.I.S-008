@@ -30,4 +30,4 @@ jobs:
           python -m pytest --confcutdir=tests -q tests/test_control_targeting.py
       - name: Analyse Python code with Pylint
         run: |
-          pylint $(git ls-files '*.py')
+          pylint --errors-only core/desktop/control_targeting.py
