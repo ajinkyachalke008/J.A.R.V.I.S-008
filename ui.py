@@ -7594,6 +7594,13 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event):
         self._hide_numbered_controls()
+        try:
+            from core.desktop.ui_automation import get_ui_automation
+            get_ui_automation().stop_foreground_tracker()
+        except Exception:
+            __import__("logging").getLogger("JARVIS.UIAutomation").debug(
+                "Could not stop foreground tracker during shutdown", exc_info=True
+            )
         event.accept()
         self._force_quit()
 
@@ -7651,6 +7658,15 @@ class JarvisUI:
         if _ico_f.exists():
             self._app.setWindowIcon(QIcon(str(_ico_f)))
         self._win = MainWindow(face_path)
+        # Start tracking before the JARVIS window is activated so a later
+        # typed command can still target the last external app the user used.
+        try:
+            from core.desktop.ui_automation import get_ui_automation
+            get_ui_automation().start_foreground_tracker()
+        except Exception:
+            __import__("logging").getLogger("JARVIS.UIAutomation").debug(
+                "Foreground tracker is unavailable", exc_info=True
+            )
         self.root = _RootShim(self._app)
         self._win.show()
         self._win.raise_()
