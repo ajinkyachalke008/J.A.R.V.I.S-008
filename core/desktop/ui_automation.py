@@ -294,6 +294,47 @@ class UIAutomationEngine:
         elements = self.get_active_window_elements(max_depth=6, max_elements=160)
         return resolve_unique_control(elements, target_name)
 
+    def focus_element_window(self, element: UIElement) -> bool:
+        """
+        Bring the exact target app forward only when JARVIS itself owns focus.
+
+        This makes a typed command usable: the user can type into JARVIS, then
+        see the target app and its numbered overlay. A different external app
+        is never displaced.
+        """
+        if not _UIA_AVAILABLE or platform.system() != "Windows":
+            return False
+        try:
+            import win32gui
+            import win32process
+
+            current_hwnd = win32gui.GetForegroundWindow()
+            if not current_hwnd:
+                return False
+            _, current_pid = win32process.GetWindowThreadProcessId(current_hwnd)
+            if current_hwnd == element.window_handle:
+                return current_pid == element.process_id
+            if current_pid != os.getpid():
+                return False
+            if not win32gui.IsWindow(element.window_handle):
+                return False
+            if win32gui.IsIconic(element.window_handle):
+                return False
+            _, target_pid = win32process.GetWindowThreadProcessId(element.window_handle)
+            if target_pid != element.process_id or target_pid == os.getpid():
+                return False
+
+            win32gui.SetForegroundWindow(element.window_handle)
+            deadline = time.monotonic() + 0.45
+            while time.monotonic() < deadline:
+                if win32gui.GetForegroundWindow() == element.window_handle:
+                    return True
+                time.sleep(0.025)
+            return win32gui.GetForegroundWindow() == element.window_handle
+        except Exception:
+            logger.debug("Could not focus target application", exc_info=True)
+            return False
+
     def show_numbered_targets(
         self,
         ttl_seconds: float = 20.0,
@@ -335,6 +376,11 @@ class UIAutomationEngine:
             })
 
         if not mapping:
+            return []
+
+        # If a typed command made JARVIS foreground, restore only the original
+        # target app so the overlay is drawn over the controls the user needs.
+        if not self.focus_element_window(next(iter(mapping.values()))):
             return []
 
         ttl = max(1.0, min(float(ttl_seconds), 30.0))
