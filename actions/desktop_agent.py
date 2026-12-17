@@ -68,6 +68,36 @@ def desktop_agent(
             player.hide_numbered_controls()
         return outcome.done("hide_numbers")
 
+    if action == "point_to":
+        target = str(parameters.get("target") or parameters.get("name") or "").strip()
+        if not target:
+            return outcome.failed("point_to", "Provide the exact visible control label to point to.")
+
+        uia = get_ui_automation()
+        element, resolution = uia.resolve_point_target(target)
+        if element is None:
+            if resolution == "ambiguous":
+                reason = f"More than one visible control is named '{target}'. Use a more specific label."
+            elif resolution == "invalid_query":
+                reason = "The control label is empty or contains sensitive/unsupported text."
+            else:
+                reason = f"No unique visible actionable control named '{target}' was found."
+            return outcome.failed("point_to", reason)
+
+        if player and hasattr(player, "show_numbered_controls"):
+            player.show_numbered_controls(
+                [{
+                    "number": 1,
+                    "label": element.name,
+                    "role": element.control_type,
+                    "rect": list(element.rect),
+                }],
+                ttl_ms=6000,
+            )
+        if player and hasattr(player, "show_content"):
+            player.show_content("POINTING TO CONTROL", f"JARVIS found: {element.name} ({element.control_type}).")
+        return outcome.done("point_to", target=element.name, expires_in_seconds=6)
+
     # Stop scroll is an immediate failsafe that does not require full control
     if action in ("stop_scroll", "stop"):
         planner = get_task_planner()
@@ -112,7 +142,8 @@ TOOL = {
     "name": "desktop_agent",
     "description": (
         "Desktop interaction agent. For requests like 'show numbers' call action=show_numbers; "
-        "for 'click number 3' call action=click_number with number=3; 'hide numbers' calls action=hide_numbers. "
+        "for 'click number 3' call action=click_number with number=3; 'hide numbers' calls action=hide_numbers; "
+        "for 'point to Save' call action=point_to with target='Save'. "
         "It can also open/focus applications, identify controls, click, type, scroll and run bounded multi-step tasks."
     ),
     "parameters": {
@@ -121,7 +152,7 @@ TOOL = {
             "action": {
                 "type": "STRING",
                 "description": (
-                    "status | inspect_controls | show_numbers | hide_numbers | click_number | click_element | click_coord | "
+                    "status | inspect_controls | point_to | show_numbers | hide_numbers | click_number | click_element | click_coord | "
                     "double_click | right_click | type_text | hotkey | wait | focus_window | "
                     "scroll | scroll_again | stop_scroll | find_and_click"
                 ),
